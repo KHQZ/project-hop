@@ -15,7 +15,7 @@ $ico = Join-Path $Out 'icon.ico'
 $common = @('/nologo', '/target:winexe', '/optimize+',
   "/resource:$src\Main.xaml,Main.xaml",
   "/r:$fw\WPF\PresentationFramework.dll", "/r:$fw\WPF\PresentationCore.dll", "/r:$fw\WPF\WindowsBase.dll",
-  "/r:$fw\System.Xaml.dll", '/r:System.Windows.Forms.dll', '/r:Microsoft.CSharp.dll', '/r:System.Core.dll')
+  "/r:$fw\System.Xaml.dll", '/r:Microsoft.CSharp.dll', '/r:System.Core.dll')
 
 function Invoke-Csc([string[]]$extra) {
   & $csc @common @extra "/out:$exe" "$src\ProjectHop.cs"

@@ -75,7 +75,6 @@ public static class ProjectHop
                 System.IO.Path.Combine(pf, @"Antigravity\Antigravity.exe") } },
         };
 
-        System.Windows.Forms.Application.EnableVisualStyles();
         LoadSettings();
         if (string.IsNullOrEmpty(Folder) || !Directory.Exists(Folder))
         {
@@ -158,16 +157,32 @@ public static class ProjectHop
         File.WriteAllLines(SettingsFile, lines);
     }
 
+    // The modern Windows folder picker (same look as File Explorer).
     static string PickFolder(string current)
     {
-        using (var dlg = new System.Windows.Forms.FolderBrowserDialog())
+        var dlg = (Shell.IFileDialog)new Shell.FileOpenDialog();
+        try
         {
-            dlg.Description = T("اختر المجلد اللي فيه مشاريعك (كل مجلد داخله = مشروع)",
-                                "Choose the folder that holds your projects (each folder inside it = one project)");
-            dlg.ShowNewFolderButton = false;
-            if (!string.IsNullOrEmpty(current) && Directory.Exists(current)) dlg.SelectedPath = current;
-            return dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null;
+            uint opts;
+            dlg.GetOptions(out opts);
+            dlg.SetOptions(opts | Shell.FOS_PICKFOLDERS | Shell.FOS_FORCEFILESYSTEM | Shell.FOS_PATHMUSTEXIST);
+            dlg.SetTitle(T("اختر المجلد اللي فيه مشاريعك (كل مجلد داخله = مشروع)",
+                           "Choose the folder that holds your projects (each folder inside it = one project)"));
+            dlg.SetOkButtonLabel(T("اختر هذا المجلد", "Use this folder"));
+            if (!string.IsNullOrEmpty(current) && Directory.Exists(current))
+            {
+                Shell.IShellItem start;
+                Guid iid = typeof(Shell.IShellItem).GUID;
+                if (Shell.SHCreateItemFromParsingName(current, IntPtr.Zero, ref iid, out start) == 0) dlg.SetFolder(start);
+            }
+            if (dlg.Show(IntPtr.Zero) != 0) return null;   // cancelled
+            Shell.IShellItem item;
+            dlg.GetResult(out item);
+            string path;
+            item.GetDisplayName(Shell.SIGDN_FILESYSPATH, out path);
+            return path;
         }
+        finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(dlg); }
     }
 
     static void ChangeFolder()
@@ -555,5 +570,51 @@ public static class ProjectHop
             }
             foreach (byte[] p in pngs) w.Write(p);
         }
+    }
+}
+
+// Windows shell COM interfaces for the modern folder picker (IFileOpenDialog).
+static class Shell
+{
+    public const uint FOS_PICKFOLDERS = 0x20, FOS_FORCEFILESYSTEM = 0x40, FOS_PATHMUSTEXIST = 0x800;
+    public const uint SIGDN_FILESYSPATH = 0x80058000;
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, PreserveSig = true)]
+    public static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IShellItem item);
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+    public class FileOpenDialog { }
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("42f85136-db7e-439c-85f1-e4075d135fc8"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IFileDialog
+    {
+        [System.Runtime.InteropServices.PreserveSig] int Show(IntPtr parent);           // IModalWindow
+        void SetFileTypes(uint count, IntPtr specs);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(IShellItem item);
+        void SetFolder(IShellItem item);
+        void GetFolder(out IShellItem item);
+        void GetCurrentSelection(out IShellItem item);
+        void SetFileName([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string name);
+        void GetFileName([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] out string name);
+        void SetTitle([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string text);
+        void SetFileNameLabel([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string label);
+        void GetResult(out IShellItem item);
+    }
+
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IShellItem
+    {
+        void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        void GetParent(out IShellItem parent);
+        void GetDisplayName(uint sigdn, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] out string name);
     }
 }
