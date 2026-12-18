@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $exe = Join-Path $Out 'ProjectHop.exe'
 $ico = Join-Path $Out 'icon.ico'
 $common = @('/nologo', '/target:winexe', '/optimize+',
-  "/resource:$src\Main.xaml,Main.xaml", '/r:System.Web.Extensions.dll', '/r:System.dll', '/platform:x64',
+  "/resource:$src\Main.xaml,Main.xaml", '/r:System.Web.Extensions.dll', '/r:System.dll', '/r:System.Drawing.dll', '/platform:x64',
   "/r:$lib\Microsoft.Web.WebView2.Core.dll", "/r:$lib\Microsoft.Web.WebView2.Wpf.dll",
   "/resource:$lib\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll", "/resource:$lib\Microsoft.Web.WebView2.Wpf.dll,Microsoft.Web.WebView2.Wpf.dll", "/resource:$lib\WebView2Loader.dll,WebView2Loader.dll",
   "/r:$fw\WPF\PresentationFramework.dll", "/r:$fw\WPF\PresentationCore.dll", "/r:$fw\WPF\WindowsBase.dll",

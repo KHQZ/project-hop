@@ -23,6 +23,9 @@ public class Proj
     public string Initials { get; set; }
     public Brush Tile { get; set; }
     public Brush Ink { get; set; }
+    public string Ago { get; set; }
+    public string OpenText { get; set; }
+    public ImageSource EdIcon { get; set; }
     public int Hue;
     public string Meta { get; set; }
     public bool Sel { get; set; }
@@ -50,9 +53,9 @@ public static class ProjectHop
     static string Folder, EditorId, Lang, PhonePage;   // PhonePage: settings.ini "page=https://claude.ai/artifact/..."
 
     static Window W;
-    static ItemsControl List;
+    static ItemsControl HeroList, WeekList, OldList;
     static TextBox Search;
-    static TextBlock Ph, Count, Empty, Sub;
+    static TextBlock Ph, Count, Empty, WeekLbl, OldLbl;
     static Button EdVs, EdAg, PhoneBtn;
     static List<Proj> All = new List<Proj>();
     static List<Proj> View = new List<Proj>();
@@ -109,12 +112,15 @@ public static class ProjectHop
             W = (Window)XamlReader.Load(s);
         W.FlowDirection = Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
-        List = (ItemsControl)W.FindName("List");
+        HeroList = (ItemsControl)W.FindName("HeroList");
+        WeekList = (ItemsControl)W.FindName("WeekList");
+        OldList = (ItemsControl)W.FindName("OldList");
+        WeekLbl = (TextBlock)W.FindName("WeekLbl");
+        OldLbl = (TextBlock)W.FindName("OldLbl");
         Search = (TextBox)W.FindName("Search");
         Ph = (TextBlock)W.FindName("Ph");
         Count = (TextBlock)W.FindName("Count");
         Empty = (TextBlock)W.FindName("Empty");
-        Sub = (TextBlock)W.FindName("Sub");
         EdVs = (Button)W.FindName("EdVs");
         EdAg = (Button)W.FindName("EdAg");
         PhoneBtn = (Button)W.FindName("PhoneBtn");
@@ -125,7 +131,7 @@ public static class ProjectHop
         Filter("");
         UpdateEditorButtons();
 
-        List.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(delegate(object o, RoutedEventArgs e)
+        ((Panel)W.FindName("Lists")).AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(delegate(object o, RoutedEventArgs e)
         {
             var b = e.OriginalSource as Button;
             if (b != null && b.DataContext is Proj) Open((Proj)b.DataContext);
@@ -391,7 +397,7 @@ public static class ProjectHop
             b.Cursor = installed ? Cursors.Hand : Cursors.Arrow;
             b.ToolTip = installed ? e.Exe : T("مو مثبّت على جهازك", "Not installed on this PC");
         }
-        Sub.Text = T("اضغط المشروع وينفتح في " + Ed().Name, "Click a project to open it in " + Ed().Name);
+        if (View != null) Refresh();   // the big card's button names the editor
         ((Button)W.FindName("FolderBtn")).ToolTip = T("غيّر مجلد المشاريع", "Change projects folder") + "\n" + Folder;
     }
 
@@ -421,8 +427,8 @@ public static class ProjectHop
             case Key.Enter:
                 if (View.Count > 0) Open(View[Sel]);
                 e.Handled = true; return;
-            case Key.Down: move = 3; break;
-            case Key.Up: move = -3; break;
+            case Key.Down: move = 1; break;
+            case Key.Up: move = -1; break;
             case Key.Left: if (emptySearch) move = -side; break;
             case Key.Right: if (emptySearch) move = side; break;
         }
@@ -462,7 +468,7 @@ public static class ProjectHop
             string meta = Ago(last);
             string c = Chats(chats);
             if (c.Length > 0) meta += "  ·  " + c;
-            All.Add(new Proj { Name = name, Path = dir, Initials = Initials(name), Meta = meta, Last = last });
+            All.Add(new Proj { Name = name, Path = dir, Initials = Initials(name), Meta = meta, Ago = Ago(last), Last = last });
         }
         // colours follow alphabetical order, so each project keeps its colour and neighbours differ
         var abc = All.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -486,8 +492,22 @@ public static class ProjectHop
     static void Refresh()
     {
         for (int i = 0; i < View.Count; i++) View[i].Sel = i == Sel;
-        List.ItemsSource = null;
-        List.ItemsSource = View;
+        // design 4: the newest project big, the next four as cards, the rest as a list
+        if (View.Count > 0)
+        {
+            EditorInfo ed = Ed();
+            View[0].OpenText = T("افتح في ", "Open in ") + (ed == null ? "" : ed.Name);
+            View[0].EdIcon = EditorIcon(ed);
+        }
+        List<Proj> week = View.Skip(1).Take(4).ToList(), old = View.Skip(5).ToList();
+        HeroList.ItemsSource = null; HeroList.ItemsSource = View.Take(1).ToList();
+        WeekList.ItemsSource = null; WeekList.ItemsSource = week;
+        OldList.ItemsSource = null; OldList.ItemsSource = old;
+        bool searching = Search.Text.Length > 0;
+        WeekLbl.Text = week.All(p => (DateTime.Now - p.Last).TotalDays < 7) ? T("هالأسبوع", "This week") : T("بعده", "Next");
+        OldLbl.Text = T("أقدم", "Older");
+        WeekLbl.Visibility = week.Count > 0 && !searching ? Visibility.Visible : Visibility.Collapsed;
+        OldLbl.Visibility = old.Count > 0 && !searching ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = View.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         int n = View.Count;
         Count.Text = Ar ? (n == 1 ? "مشروع واحد" : n == 2 ? "مشروعين" : (n >= 3 && n <= 10) ? n + " مشاريع" : n + " مشروع")
@@ -550,7 +570,7 @@ public static class ProjectHop
     {
         string[] parts = name.Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return "?";
-        if (parts.Length == 1) return parts[0].Substring(0, 1).ToUpperInvariant();
+        if (parts.Length == 1 || parts[0][0] > 127) return parts[0].Substring(0, 1).ToUpperInvariant();   // Arabic + Latin letters side by side read garbled
         return (parts[0].Substring(0, 1) + parts[1].Substring(0, 1)).ToUpperInvariant();
     }
 
@@ -564,6 +584,24 @@ public static class ProjectHop
         new[] { "#E9C46A", "#BF912C" }, // amber
         new[] { "#7FCB8A", "#45945A" }, // green
     };
+
+    static readonly Dictionary<string, ImageSource> Icons = new Dictionary<string, ImageSource>();
+
+    // The editor's own icon, read from its exe once.
+    static ImageSource EditorIcon(EditorInfo ed)
+    {
+        if (ed == null || ed.Exe == null) return null;
+        ImageSource img;
+        if (Icons.TryGetValue(ed.Exe, out img)) return img;
+        try
+        {
+            using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(ed.Exe))
+                img = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(ico.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            img.Freeze();
+        }
+        catch { img = null; }
+        return Icons[ed.Exe] = img;
+    }
 
     static string Ago(DateTime t)
     {
