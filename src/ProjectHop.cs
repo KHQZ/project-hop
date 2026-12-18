@@ -1,5 +1,5 @@
 ﻿// Project Hop: shows every folder inside your projects folder as a card and opens the one you pick
-// in a new VS Code or Antigravity window. Runs offline: no network access, no telemetry.
+// in a new VS Code or Antigravity window. No network access of its own, no telemetry (see PhoneLink.cs for the optional phone link).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -44,23 +45,26 @@ public static class ProjectHop
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectHop", "settings.ini");
 
     static EditorInfo[] Editors;
-    static string Folder, EditorId, Lang;
+    static string Folder, EditorId, Lang, PhonePage;   // PhonePage: settings.ini "page=https://claude.ai/artifact/..."
 
     static Window W;
     static ItemsControl List;
     static TextBox Search;
     static TextBlock Ph, Count, Empty, Sub;
-    static Button EdVs, EdAg;
+    static Button EdVs, EdAg, PhoneBtn;
     static List<Proj> All = new List<Proj>();
     static List<Proj> View = new List<Proj>();
     static int Sel;
-    static bool Busy;
+    static bool Busy, Stay, Closing;
+    static bool Phone;                  // settings.ini "mobile=1"
+    static EventWaitHandle ShowSignal;  // held by the background copy; a second copy sets it to pop the window up
+    static RegisteredWaitHandle ShowWait;
 
     [STAThread]
     public static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--make-icon") { MakeIcon(args[1]); return 0; }
-        bool stay = args.Length > 0 && args[0] == "--stay";   // keeps the window open (for screenshots)
+        Stay = args.Length > 0 && args[0] == "--stay";   // keeps the window open (for screenshots)
 
         string lad = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -75,7 +79,16 @@ public static class ProjectHop
                 System.IO.Path.Combine(pf, @"Antigravity\Antigravity.exe") } },
         };
 
+        bool background = args.Length > 0 && args[0] == "--background";   // started by Windows: no window until asked
+
         LoadSettings();
+        if (string.IsNullOrEmpty(PhonePage)) Phone = false;
+        if (background && !Phone) return 0;
+        if (Phone && !BecomeResident())
+        {
+            if (!background) { PhoneLink.AllowSetForegroundWindow(-1); ShowSignal.Set(); }
+            return 0;
+        }
         if (string.IsNullOrEmpty(Folder) || !Directory.Exists(Folder))
         {
             Folder = PickFolder(Folder);
@@ -89,7 +102,8 @@ public static class ProjectHop
         SaveSettings();
         EnsureStartMenuShortcut();
 
-        var app = new Application();
+        PhoneLink.UnpackLibraries();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (Stream s = typeof(ProjectHop).Assembly.GetManifestResourceStream("Main.xaml"))
             W = (Window)XamlReader.Load(s);
         W.FlowDirection = Ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
@@ -102,6 +116,7 @@ public static class ProjectHop
         Sub = (TextBlock)W.FindName("Sub");
         EdVs = (Button)W.FindName("EdVs");
         EdAg = (Button)W.FindName("EdAg");
+        PhoneBtn = (Button)W.FindName("PhoneBtn");
         ApplyTexts();
         SetLogo((Image)W.FindName("LogoImg"));
 
@@ -116,7 +131,9 @@ public static class ProjectHop
         }));
         EdVs.Click += delegate { ChooseEditor("vscode"); };
         EdAg.Click += delegate { ChooseEditor("antigravity"); };
-        ((Button)W.FindName("CloseBtn")).Click += delegate { W.Close(); };
+        ((Button)W.FindName("CloseBtn")).Click += delegate { CloseUi(); };
+        PhoneBtn.Click += delegate { TogglePhone(); };
+        PhoneBtn.ToolTipOpening += delegate { UpdatePhoneButton(); };
         ((Button)W.FindName("FolderBtn")).Click += delegate { ChangeFolder(); };
         ((FrameworkElement)W.FindName("Header")).MouseLeftButtonDown += delegate { W.DragMove(); };
         Search.TextChanged += delegate
@@ -126,9 +143,122 @@ public static class ProjectHop
         };
         W.PreviewKeyDown += OnKey;
         W.Loaded += delegate { W.Activate(); Search.Focus(); };
-        W.Deactivated += delegate { if (!Busy && !stay) W.Close(); };
+        W.Deactivated += delegate { if (!Busy && !Stay) CloseUi(); };
+        W.Closing += delegate(object o, System.ComponentModel.CancelEventArgs e)
+        {
+            if (Phone) { e.Cancel = true; W.Dispatcher.BeginInvoke(new Action(CloseUi)); }
+            else Closing = true;
+        };
+        W.Closed += delegate { app.Shutdown(); };
 
-        return app.Run(W);
+        UpdatePhoneButton();
+        if (Phone) StartPhone();
+        if (!background) W.Show();
+        int code = app.Run();
+        PhoneLink.Stop();
+        return code;
+    }
+
+    // ---------- background + phone link ----------
+
+    // False when a background copy is already running.
+    static bool BecomeResident()
+    {
+        bool created;
+        ShowSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "ProjectHop.Show", out created);
+        return created;
+    }
+
+    static void StartPhone()
+    {
+        ShowWait = ThreadPool.RegisterWaitForSingleObject(ShowSignal,
+            delegate { W.Dispatcher.BeginInvoke(new Action(ShowUi)); }, null, -1, false);
+        try { PhoneLink.Autostart(true); } catch { }
+        PhoneLink.Projects = PhoneList;
+        PhoneLink.Open = PhoneOpen;
+        PhoneLink.Changed = UpdatePhoneButton;
+        W.Dispatcher.BeginInvoke(new Action(delegate { PhoneLink.Start(PhonePage); }));
+    }
+
+    static object PhoneList()
+    {
+        LoadProjects();
+        return All.Select(p =>
+        {
+            var g = ((LinearGradientBrush)p.Tile).GradientStops;
+            return new { name = p.Name, initials = p.Initials, last = (long)(p.Last.ToUniversalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds,
+                         c1 = "#" + g[0].Color.ToString().Substring(3), c2 = "#" + g[1].Color.ToString().Substring(3) };
+        }).ToList();
+    }
+
+    static string PhoneOpen(string name)
+    {
+        LoadProjects();
+        Proj p = All.FirstOrDefault(x => x.Name == name);
+        if (p == null) return T("المشروع مو موجود", "Project not found");
+        EditorInfo ed = Ed();
+        if (ed == null || ed.Exe == null) return T("المحرر مو مثبّت على البي سي", "The editor is not installed on this PC");
+        try { Launch(ed.Exe, p.Path); return null; }
+        catch (Exception e) { return e.Message; }
+    }
+
+    // Off -> on (and sign in). On but not linked -> sign in again. Linked -> off.
+    static void TogglePhone()
+    {
+        if (string.IsNullOrEmpty(PhonePage)) return;
+        if (!Phone)
+        {
+            if (!BecomeResident()) return;
+            Phone = true;
+            StartPhone();
+            PhoneLink.ShowSignIn();
+        }
+        else if (!PhoneLink.Linked) { PhoneLink.ShowSignIn(); return; }
+        else
+        {
+            Phone = false;
+            ShowWait.Unregister(null);
+            ShowSignal.Close();
+            try { PhoneLink.Autostart(false); } catch { }
+            PhoneLink.Stop();
+        }
+        SaveSettings();
+        UpdatePhoneButton();
+        Search.Focus();
+    }
+
+    static void UpdatePhoneButton()
+    {
+        bool linked = PhoneLink.Linked;
+        PhoneBtn.Visibility = string.IsNullOrEmpty(PhonePage) ? Visibility.Collapsed : Visibility.Visible;
+        PhoneBtn.Background = !Phone ? Brushes.Transparent : linked ? Hex("#D97757") : Hex("#5A3F33");
+        PhoneBtn.Foreground = Phone ? Brushes.White : Hex("#B8B2A8");
+        PhoneBtn.ToolTip = !Phone ? T("ربط الجوال مطفي. اضغط لتشغيله", "Phone link is off. Click to turn it on")
+            : linked ? T("الجوال مربوط. اضغط للإيقاف", "Phone linked. Click to turn off")
+            : T("الجوال مو مربوط. اضغط وسجّل دخولك في Claude", "Phone not linked. Click to sign in to Claude");
+    }
+
+    static void ShowUi()
+    {
+        if (!W.IsVisible)
+        {
+            LoadProjects();
+            Search.Text = "";
+            Filter("");
+            UpdatePhoneButton();
+            Busy = false;
+            W.Show();
+        }
+        W.Activate();
+        Search.Focus();
+    }
+
+    // Hides the window while the phone link is on, otherwise quits.
+    static void CloseUi()
+    {
+        if (Closing) return;
+        if (Phone) { if (W.IsVisible) W.Hide(); Busy = false; }
+        else W.Close();
     }
 
     // ---------- settings ----------
@@ -145,6 +275,8 @@ public static class ProjectHop
             string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
             if (k == "folder") Folder = v;
             else if (k == "editor") EditorId = v;
+            else if (k == "page") PhonePage = Uri.IsWellFormedUriString(v, UriKind.Absolute) && v.StartsWith("https://claude.ai/") ? v : null;
+            else if (k == "mobile") Phone = v == "1";
             else if (k == "lang") { Lang = v; Ar = v == "ar"; }
         }
     }
@@ -153,6 +285,8 @@ public static class ProjectHop
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SettingsFile));
         var lines = new List<string> { "folder=" + Folder, "editor=" + EditorId };
+        if (!string.IsNullOrEmpty(PhonePage)) lines.Add("page=" + PhonePage);
+        if (Phone) lines.Add("mobile=1");
         if (!string.IsNullOrEmpty(Lang)) lines.Add("lang=" + Lang);
         File.WriteAllLines(SettingsFile, lines);
     }
@@ -284,7 +418,7 @@ public static class ProjectHop
         switch (e.Key)
         {
             case Key.Escape:
-                if (!emptySearch) Search.Text = ""; else W.Close();
+                if (!emptySearch) Search.Text = ""; else CloseUi();
                 e.Handled = true; return;
             case Key.Enter:
                 if (View.Count > 0) Open(View[Sel]);
@@ -368,6 +502,12 @@ public static class ProjectHop
             return;
         }
         Busy = true;
+        Launch(exe, p.Path);
+        CloseUi();
+    }
+
+    static void Launch(string exe, string folder)
+    {
         string cli = FindCli(System.IO.Path.GetDirectoryName(exe));
         var psi = new ProcessStartInfo(exe);
         psi.UseShellExecute = false;
@@ -377,11 +517,10 @@ public static class ProjectHop
         {
             // same as running the editor's own "code -n <folder>" command
             psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
-            psi.Arguments = Q(cli) + " -n " + Q(p.Path);
+            psi.Arguments = Q(cli) + " -n " + Q(folder);
         }
-        else psi.Arguments = "-n " + Q(p.Path);
+        else psi.Arguments = "-n " + Q(folder);
         Process.Start(psi);
-        W.Close();
     }
 
     // cli.js sits in resources\app\out, or (newer VS Code) inside a version folder such as bdd88df003\resources\app\out.

@@ -215,6 +215,9 @@
               <Button x:Name="EdAg" Style="{StaticResource Seg}" Content="Antigravity"/>
             </StackPanel>
           </Border>
+          <Button x:Name="PhoneBtn" Style="{StaticResource Seg}" Margin="8,0,0,0">
+            <TextBlock Text="&#xE8EA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"/>
+          </Button>
           <Button x:Name="FolderBtn" Style="{StaticResource Ghost}" Padding="9,6" Margin="6,0,0,0">
             <TextBlock Text="&#xE8DA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#E08A68"/>
           </Button>

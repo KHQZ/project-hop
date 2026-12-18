@@ -9,16 +9,19 @@ $ErrorActionPreference = 'Stop'
 $fw  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $fw 'csc.exe'
 $src = Join-Path $PSScriptRoot 'src'
+$lib = Join-Path $PSScriptRoot 'lib'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $exe = Join-Path $Out 'ProjectHop.exe'
 $ico = Join-Path $Out 'icon.ico'
 $common = @('/nologo', '/target:winexe', '/optimize+',
-  "/resource:$src\Main.xaml,Main.xaml",
+  "/resource:$src\Main.xaml,Main.xaml", '/r:System.Web.Extensions.dll', '/r:System.dll', '/platform:x64',
+  "/r:$lib\Microsoft.Web.WebView2.Core.dll", "/r:$lib\Microsoft.Web.WebView2.Wpf.dll",
+  "/resource:$lib\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll", "/resource:$lib\Microsoft.Web.WebView2.Wpf.dll,Microsoft.Web.WebView2.Wpf.dll", "/resource:$lib\WebView2Loader.dll,WebView2Loader.dll",
   "/r:$fw\WPF\PresentationFramework.dll", "/r:$fw\WPF\PresentationCore.dll", "/r:$fw\WPF\WindowsBase.dll",
   "/r:$fw\System.Xaml.dll", '/r:Microsoft.CSharp.dll', '/r:System.Core.dll')
 
 function Invoke-Csc([string[]]$extra) {
-  & $csc @common @extra "/out:$exe" "$src\ProjectHop.cs"
+  & $csc @common @extra "/out:$exe" "$src\ProjectHop.cs" "$src\PhoneLink.cs"
   if ($LASTEXITCODE) { throw 'compile failed' }
 }
 
