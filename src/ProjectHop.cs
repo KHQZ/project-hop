@@ -22,6 +22,8 @@ public class Proj
     public string Path { get; set; }
     public string Initials { get; set; }
     public Brush Tile { get; set; }
+    public Brush Ink { get; set; }
+    public int Hue;
     public string Meta { get; set; }
     public bool Sel { get; set; }
     public DateTime Last;
@@ -82,7 +84,7 @@ public static class ProjectHop
         bool background = args.Length > 0 && args[0] == "--background";   // started by Windows: no window until asked
 
         LoadSettings();
-        if (string.IsNullOrEmpty(PhonePage)) Phone = false;
+        if (string.IsNullOrEmpty(PhonePage) || Stay) Phone = false;   // --stay is a preview: no phone link beside the real copy
         if (background && !Phone) return 0;
         if (Phone && !BecomeResident())
         {
@@ -99,8 +101,7 @@ public static class ProjectHop
             EditorInfo found = Editors.FirstOrDefault(e => e.Exe != null);
             EditorId = found != null ? found.Id : "vscode";
         }
-        SaveSettings();
-        EnsureStartMenuShortcut();
+        if (!Stay) { SaveSettings(); EnsureStartMenuShortcut(); }
 
         PhoneLink.UnpackLibraries();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -185,9 +186,8 @@ public static class ProjectHop
         LoadProjects();
         return All.Select(p =>
         {
-            var g = ((LinearGradientBrush)p.Tile).GradientStops;
             return new { name = p.Name, initials = p.Initials, last = (long)(p.Last.ToUniversalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds,
-                         c1 = "#" + g[0].Color.ToString().Substring(3), c2 = "#" + g[1].Color.ToString().Substring(3) };
+                         c1 = Palette[p.Hue][0], c2 = Palette[p.Hue][1] };
         }).ToList();
     }
 
@@ -231,8 +231,7 @@ public static class ProjectHop
     {
         bool linked = PhoneLink.Linked;
         PhoneBtn.Visibility = string.IsNullOrEmpty(PhonePage) ? Visibility.Collapsed : Visibility.Visible;
-        PhoneBtn.Background = !Phone ? Brushes.Transparent : linked ? Hex("#D97757") : Hex("#5A3F33");
-        PhoneBtn.Foreground = Phone ? Brushes.White : Hex("#B8B2A8");
+        PhoneBtn.Foreground = !Phone ? Hex("#8A847A") : linked ? Hex("#D97757") : Hex("#EFE9DE");
         PhoneBtn.ToolTip = !Phone ? T("ربط الجوال مطفي. اضغط لتشغيله", "Phone link is off. Click to turn it on")
             : linked ? T("الجوال مربوط. اضغط للإيقاف", "Phone linked. Click to turn off")
             : T("الجوال مو مربوط. اضغط وسجّل دخولك في Claude", "Phone not linked. Click to sign in to Claude");
@@ -370,7 +369,7 @@ public static class ProjectHop
 
     static void ApplyTexts()
     {
-        Ph.Text = T("اكتب اسم المشروع...", "Type a project name...");
+        Ph.Text = T("ابحث", "Search");
         Empty.Text = T("ما فيه مشروع بهالاسم", "No project with that name");
         ((TextBlock)W.FindName("HintOpen")).Text = T("فتح", "open");
         ((TextBlock)W.FindName("HintMove")).Text = T("تنقّل", "move");
@@ -386,14 +385,13 @@ public static class ProjectHop
             Button b = pair.Item1;
             EditorInfo e = Editors.First(x => x.Id == pair.Item2);
             bool on = e.Id == EditorId, installed = e.Exe != null;
-            b.Background = on ? Hex("#D97757") : Brushes.Transparent;
-            b.Foreground = on ? Brushes.White : Hex("#B8B2A8");
+            b.Background = on ? Hex("#302D29") : Brushes.Transparent;
+            b.Foreground = on ? Hex("#EFE9DE") : Hex("#8A847A");
             b.Opacity = installed ? 1 : 0.35;
             b.Cursor = installed ? Cursors.Hand : Cursors.Arrow;
             b.ToolTip = installed ? e.Exe : T("مو مثبّت على جهازك", "Not installed on this PC");
         }
-        Sub.Text = T("اضغط على أي مشروع وينفتح لك في " + Ed().Name + " على طول",
-                     "Click a project to open it in " + Ed().Name + " right away");
+        Sub.Text = T("اضغط المشروع وينفتح في " + Ed().Name, "Click a project to open it in " + Ed().Name);
         ((Button)W.FindName("FolderBtn")).ToolTip = T("غيّر مجلد المشاريع", "Change projects folder") + "\n" + Folder;
     }
 
@@ -468,7 +466,13 @@ public static class ProjectHop
         }
         // colours follow alphabetical order, so each project keeps its colour and neighbours differ
         var abc = All.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        for (int i = 0; i < abc.Count; i++) abc[i].Tile = TileBrush(i);
+        for (int i = 0; i < abc.Count; i++)
+        {
+            string[] c = Palette[i % Palette.Length];
+            abc[i].Hue = i % Palette.Length;
+            abc[i].Ink = Hex(c[0]);
+            abc[i].Tile = Hex("#2E" + c[1].Substring(1));   // the hue at 18% over the card: calm, still tells projects apart
+        }
         All = All.OrderByDescending(p => p.Last).ToList();
     }
 
@@ -561,15 +565,6 @@ public static class ProjectHop
         new[] { "#7FCB8A", "#45945A" }, // green
     };
 
-    static Brush TileBrush(int index)
-    {
-        string[] c = Palette[index % Palette.Length];
-        var b = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(c[0]),
-                                        (Color)ColorConverter.ConvertFromString(c[1]), new Point(0, 0), new Point(1, 1));
-        b.Freeze();
-        return b;
-    }
-
     static string Ago(DateTime t)
     {
         TimeSpan d = DateTime.Now - t;
@@ -577,10 +572,13 @@ public static class ProjectHop
         if (Ar)
         {
             if (m < 2) return "الحين";
+            if (m < 3) return "قبل دقيقتين";
+            if (m < 11) return "قبل " + m + " دقايق";
             if (m < 60) return "قبل " + m + " دقيقة";
             if (h < 2) return "قبل ساعة";
             if (h < 3) return "قبل ساعتين";
-            if (h < 24) return "قبل " + h + " ساعات";
+            if (h < 11) return "قبل " + h + " ساعات";
+            if (h < 24) return "قبل " + h + " ساعة";
             if (days < 2) return "أمس";
             if (days < 3) return "قبل يومين";
             if (days < 11) return "قبل " + days + " أيام";

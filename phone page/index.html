@@ -3,39 +3,44 @@
 <meta name="claude:search" content="Project Hop: a phone launcher that shows project cards on a dark page. Tapping a card opens that project in the code editor on the owner's own PC. Remote project launcher, remote control for a desktop app.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-body{margin:0;min-height:100vh;background:radial-gradient(circle at 92% -40px,#4a2d22,transparent 420px) #1A1917;color:#F3EFE8;font:16px/1.4 "Segoe UI",system-ui,sans-serif;padding:20px 16px 100px}
-main{max-width:860px;margin:auto}header{display:flex;gap:14px;align-items:center;margin-bottom:18px}header svg{width:56px;flex:none}
-h1{font-size:22px;margin:0;font-weight:600}p{margin:2px 0 0;color:#A8A198;font-size:14px}
-input{width:100%;height:48px;border-radius:13px;border:1px solid #3D3934;background:#24221F;color:inherit;font:inherit;padding:0 16px;margin-bottom:14px}
-:focus-visible{outline:2px solid #D97757;outline-offset:2px}
-#l{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:10px}
-button{display:flex;gap:13px;align-items:center;text-align:start;font:inherit;color:inherit;background:#22211E;border:1px solid #33302B;border-radius:15px;padding:14px;cursor:pointer}
-button:hover,button:active{background:#2E2924;border-color:#D97757}button:disabled{opacity:.55}
-i{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font:bold 15px system-ui;color:#fff}
-strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font-weight:600}small{color:#A8A198;font-size:13px;margin-top:2px}
-#t{position:fixed;inset:auto 16px 20px;max-width:520px;margin:auto;padding:14px;border-radius:13px;text-align:center;background:#57422f;color:#fff;visibility:hidden}
-#t.ok{background:#2a6f4c}#t.e{background:#A83C32}
+:root{color-scheme:dark;--bg:#161513;--card:#1C1A18;--raised:#262421;--line:rgba(239,233,222,.08);--t1:#EFE9DE;--t2:#AAA398;--t3:#8A847A;--accent:#D97757;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--t1);font:16px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px 16px 104px}
+main{max-width:860px;margin:auto}header{display:flex;gap:16px;align-items:center;margin-bottom:24px}header svg{width:48px;flex:none}
+h1{font-size:18px;line-height:1.3;margin:0;font-weight:600}p{margin:0;color:var(--t2);font-size:14px}
+input{width:100%;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:inherit;font:inherit;padding:0 16px;margin-bottom:12px}
+input::placeholder{color:var(--t3)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#l{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,256px),1fr));gap:8px}
+button{display:flex;gap:12px;align-items:center;text-align:start;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;transition:background-color .15s var(--ease),transform .15s var(--ease)}
+@media (hover:hover){button:hover{background:#211F1C}}
+button:active{background:var(--raised);transform:scale(.98)}button:disabled{opacity:.5}
+i{flex:none;width:40px;height:40px;border-radius:8px;display:grid;place-items:center;font:600 14px system-ui;font-style:normal}
+strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font-weight:500;font-size:15px}small{color:var(--t3);font-size:13px}
+#t{position:fixed;inset:auto 16px 24px;max-width:520px;margin:auto;padding:12px 16px;border-radius:12px;text-align:center;background:var(--raised);border:1px solid var(--line);color:var(--t1);box-shadow:0 8px 24px rgba(0,0,0,.4);visibility:hidden;opacity:0;transform:translateY(8px);transition:opacity .2s var(--ease),transform .2s var(--ease),visibility 0s .2s}
+#t.show{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+#t.ok{color:#4cc38a}#t.e{color:#e5484d}
+@media (prefers-reduced-motion:reduce){*{transition-duration:0s!important}}
 </style></head><body><main>
 <header><svg id="logo" viewBox="-3 -4 19 19" aria-hidden="true"><rect x="-3" y="-4" width="19" height="19" rx="4.2" fill="#2a2622"/></svg>
 <div><h1><bdi>Project Hop</bdi></h1><p id="sub">اضغط المشروع وينفتح على البي سي</p></div></header>
-<input id="q" placeholder="اكتب اسم المشروع..." aria-label="بحث عن مشروع"><div id="l"></div></main><div id="t" role="status"></div>
+<input id="q" placeholder="ابحث" aria-label="بحث عن مشروع"><div id="l"></div></main><div id="t" role="status"></div>
 <script>
 {
 const $=x=>document.getElementById(x);let db,projects=[],pc=false,waiting=null,tm,dead=false;
 ['......A......','......S......','...BBBBBBB...','..BBBBBBBBB..','.BBBBBBBBBBB.','.BBWWBBBWWBB.','.BBWPBBBWPBB.','.BKBBMMMBBKB.','..BBBBBBBBB..','...BB...BB...'].forEach((r,y)=>[...r].forEach((c,x)=>{
 const f={A:'#FFD9A8',S:'#B4593A',B:'#DE7650',W:'#FFF8F0',P:'#1A1715',K:'#F2A39A',M:'#5A2416'}[c];if(!f)return;
 const e=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const[k,v]of Object.entries({x,y,width:1.02,height:1.02,fill:f}))e.setAttribute(k,v);$('logo').append(e)}));
-function toast(m,c,keep){$('t').textContent=m;$('t').className=c||'';$('t').style.visibility='visible';clearTimeout(tm);if(!keep)tm=setTimeout(()=>$('t').style.visibility='hidden',5000)}
-function ago(t){const m=(Date.now()-t)/6e4,h=m/60,d=h/24;if(m<2)return'الحين';if(m<60)return`قبل ${m|0} دقيقة`;if(h<2)return'قبل ساعة';if(h<3)return'قبل ساعتين';if(h<11)return`قبل ${h|0} ساعات`;if(h<24)return`قبل ${h|0} ساعة`;if(d<2)return'أمس';if(d<3)return'قبل يومين';if(d<11)return`قبل ${d|0} أيام`;return`قبل ${d|0} يوم`}
+function toast(m,c,keep){$('t').textContent=m;$('t').className=(c||'')+' show';clearTimeout(tm);if(!keep)tm=setTimeout(()=>$('t').classList.remove('show'),5000)}
+function ago(t){const m=(Date.now()-t)/6e4,h=m/60,d=h/24;if(m<2)return'الحين';if(m<3)return'قبل دقيقتين';if(m<11)return`قبل ${m|0} دقايق`;if(m<60)return`قبل ${m|0} دقيقة`;if(h<2)return'قبل ساعة';if(h<3)return'قبل ساعتين';if(h<11)return`قبل ${h|0} ساعات`;if(h<24)return`قبل ${h|0} ساعة`;if(d<2)return'أمس';if(d<3)return'قبل يومين';if(d<11)return`قبل ${d|0} أيام`;return`قبل ${d|0} يوم`}
 const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:'#C25E3C';
 function draw(){const q=$('q').value.trim().toLowerCase();$('l').replaceChildren(...projects.filter(p=>p.name.toLowerCase().includes(q)).map(p=>{
 const E=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e},b=E('button'),i=E('i',p.initials),s=E('span'),n=E('strong'),u=E('bdi',p.name);
-i.style.background=`linear-gradient(135deg,${hex(p.c1)},${hex(p.c2)})`;n.append(u);s.append(n,E('small',ago(p.last)));b.append(i,s);b.disabled=!!waiting;b.onclick=()=>send(p.name);return b}))}
+i.style.background=hex(p.c2)+'2E';i.style.color=hex(p.c1);n.append(u);s.append(n,E('small',ago(p.last)));b.append(i,s);b.disabled=!!waiting;b.onclick=()=>send(p.name);return b}))}
 function finish(m,c){if(!waiting)return;clearTimeout(waiting.timer);waiting=null;toast(m,c);draw()}
 async function send(name){
  if(!db||waiting)return;const id=Math.random().toString(36).slice(2)+Date.now();
- waiting={id,timer:setTimeout(()=>finish('البي سي ما رد. تأكد إنه شغّال ومتصل بالنت','e'),45000)};draw();toast('أرسلت الطلب للبي سي...','',true);
+ waiting={id,timer:setTimeout(()=>finish('البي سي ما رد. تأكد إنه شغّال ومتصل بالنت','e'),45000)};draw();toast('أرسلت الطلب للبي سي','',true);
  try{await db.doc('hop/cmd').set({id,name,at:Date.now()})}catch(e){finish('ما انرسل الطلب، جرب مرة ثانية','e')}
 }
 // On the PC this page runs inside Project Hop, which answers "hello" and opens the projects.
@@ -59,9 +64,9 @@ $('q').oninput=draw;
 (async()=>{
  db=await window.claude?.use('db');
  if(!db){$('sub').textContent='سجّل دخولك في Claude بحسابك عشان تشتغل الصفحة';return}
- const slow=setTimeout(()=>$('sub').textContent='الاتصال بطيء...',10000);
+ const slow=setTimeout(()=>$('sub').textContent='الاتصال بطيء',10000);
  db.doc('hop/pc').onSnapshot(s=>{if(s.exists)projects=s.data().projects||[];if(!s.metadata.fromCache){clearTimeout(slow);$('sub').textContent=projects.length?'اضغط المشروع وينفتح على البي سي':'باقي تربط Project Hop على البي سي'}draw()},failed);
- db.doc('hop/ack').onSnapshot(s=>{if(waiting&&s.exists&&s.data().id===waiting.id)s.data().error?finish(s.data().error,'e'):finish('انفتح المشروع على البي سي ✓','ok')},failed);
+ db.doc('hop/ack').onSnapshot(s=>{if(waiting&&s.exists&&s.data().id===waiting.id)s.data().error?finish(s.data().error,'e'):finish('انفتح المشروع على البي سي','ok')},failed);
  const ping=()=>{if(!dead)host({type:'hello'})};ping();setInterval(ping,30000);
 })();
 }
